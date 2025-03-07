@@ -2,12 +2,11 @@
 
 import { type Message } from "ai";
 import { useChat } from "ai/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { toast } from "sonner";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
-import { ChatMessageBubble } from "@/components/ChatMessageBubble";
 import { IntermediateStep } from "./IntermediateStep";
 import { Button } from "./ui/button";
 import { ArrowDown, LoaderCircle, Paperclip, Settings } from "lucide-react";
@@ -25,7 +24,6 @@ import { cn } from "@/utils/cn";
 import { useWallet } from "@aptos-labs/wallet-adapter-react";
 import { ChatMessageMetaMove } from "./ChatMessageMetaMove";
 import { useTheme } from "next-themes";
-import { Aptos, AptosConfig, Network } from "@aptos-labs/ts-sdk";
 import { TransactionState } from "./hooks/useChain";
 import {
   ImageGenerationOptionsPanel,
@@ -104,6 +102,12 @@ export function ChatInput(props: {
           onChange={props.onChange}
           className="border-none outline-none bg-transparent p-4 w-full resize-none"
           rows={3}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              props.onSubmit(e as unknown as FormEvent<HTMLFormElement>);
+            }
+          }}
         />
 
         <div className="flex justify-between ml-4 mr-2 mb-2">
@@ -457,7 +461,6 @@ export function ChatWindowMetaMove(props: {
             onChange={(e) => {
               chat.handleInputChange(e);
               // Check if this is an image generation prompt
-           
             }}
             onSubmit={sendMessage}
             loading={chat.isLoading || intermediateStepsLoading}

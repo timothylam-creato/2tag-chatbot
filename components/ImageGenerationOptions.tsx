@@ -25,14 +25,12 @@ const IMAGE_STYLES = [
   { value: "comic", label: "Comic" },
   { value: "3d-render", label: "3D Render" },
 ];
-
 const ASPECT_RATIOS = [
-  { value: "1:1", label: "Square (1:1)" },
-  { value: "4:3", label: "Standard (4:3)" },
-  { value: "16:9", label: "Widescreen (16:9)" },
-  { value: "9:16", label: "Portrait (9:16)" },
-  { value: "3:2", label: "Photo (3:2)" },
-  { value: "2:3", label: "Tall (2:3)" },
+  { value: "1:1", label: "Square (1:1) - 1024x1024" },
+  { value: "4:3", label: "Standard (4:3) - 1024x768" },
+  { value: "3:4", label: "Portrait (3:4) - 768x1024" },
+  { value: "16:9", label: "Widescreen (16:9) - 1024x576" },
+  { value: "9:16", label: "Portrait (9:16) - 576x1024" },
 ];
 
 interface ImageGenerationOptionsProps {

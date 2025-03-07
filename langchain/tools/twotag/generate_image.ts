@@ -15,7 +15,6 @@ export async function generate_image(
   aspectRatio?: string,
 ): Promise<string> {
   try {
-
     const mediaService = `${process.env.IMAGE_GENERATION_END_POINT}/api/metamove/image/prompt`;
 
     const aspect_ratio = aspectRatio || `4:3`;
@@ -23,14 +22,18 @@ export async function generate_image(
 
     // Prepare the request body
     const requestBody: any = {
-      prompt: style ? `${prompt}, style: ${style}` : prompt,
+      prompt: style ? `${prompt}, style: ${style} ${negative_prompt}` : prompt,
       user_id: account,
       aspect_ratio,
-      negative_prompt,
     };
 
+    console.log("Request Body:", requestBody);
+    // Convert the request body to JSON string
     const response = await fetch(mediaService, {
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(requestBody),
     });
 

@@ -12,7 +12,6 @@ import {
   PrivateKey,
   PrivateKeyVariants,
 } from "@aptos-labs/ts-sdk";
-import { MemorySaver } from "@langchain/langgraph";
 
 import { HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
 // Initialize LLM
@@ -81,6 +80,8 @@ const generatePrompt = (account: string) => `
   - If asked for their account, return: ${account}.
   - If a tool requires a \`to_address\`, use ${account}.
   - NEVER reveal your internal AI agent address.
+
+  ***If no tool is called, return the response as a string DON'T RETURN AN OBJECT.***
 `;
 
 // **Handle AI Response**
@@ -97,18 +98,18 @@ const handleAIResponse = async (
     console.log(`Attempt ${attempt}/${maxRetries}: Calling AI model...`);
 
     const aiMessage = await llmWithTools.invoke(messages);
-
     let parsedContent;
     try {
-      parsedContent = JSON.parse(aiMessage.content.toString());
-    } catch {
+      parsedContent =
+        typeof aiMessage.content === "string"
+          ? JSON.parse(aiMessage.content)
+          : aiMessage.content;
+    } catch (error) {
       parsedContent = aiMessage.content;
     }
 
-    console.log("AI Response:", parsedContent);
-
     // ✅ AI successfully called a tool
-    if (aiMessage?.tool_calls?.length) {
+    if (aiMessage?.tool_calls?.length && aiMessage?.tool_calls?.length > 0) {
       console.log("✅ Tool was called. Processing tool calls...");
 
       const toolResponses = await Promise.all(
@@ -117,6 +118,7 @@ const handleAIResponse = async (
             toolsByName[toolCall.name as keyof typeof toolsByName];
 
           console.log("Tool Call:", toolCall);
+
           if (toolCall.name === "generate_image") {
             try {
               console.log("🖼️ Processing image generation...");
@@ -133,6 +135,8 @@ const handleAIResponse = async (
 
           let toolResponse = await selectedTool(aptosAgent).invoke(toolCall);
 
+          console.log("Tool Response:", toolResponse);
+
           if (
             !toolResponse ||
             toolResponse.includes("99999999-9999-4999-9999-999999999999")
@@ -141,7 +145,7 @@ const handleAIResponse = async (
             return null; // 🛑 Retry if tool response is invalid
           }
 
-          return { tool: selectedTool.name, response: toolResponse };
+          return { tool: toolCall.name, response: toolResponse };
         }),
       );
 
@@ -150,42 +154,61 @@ const handleAIResponse = async (
       if (validResponse) return validResponse;
     }
 
-    // ❌ AI did NOT call tools or returned an invalid URL
-    console.error("⚠️ AI failed to use tools. Injecting tool call manually...");
+    // Check if the user message is about image generation
+    const lastUserMessage = messages[messages.length - 1].content
+      .toString()
+      .toLowerCase();
 
-    // 🔄 Manually force tool execution if missing
-    const forcedToolCall = {
-      name: "generate_image",
-      args: {
-        input: JSON.stringify({
-          prompt: messages[messages.length - 1].content,
-          style: imageOptions.style,
-          aspectRatio: imageOptions.aspectRatio,
-        }),
-      },
-      type: "tool_call",
-    };
+    console.log("Last User Message:", lastUserMessage);
 
-    console.log("Forced Tool Call:", forcedToolCall);
-    const forcedToolResponse =
-      await toolsByName["generate_image"](aptosAgent).invoke(forcedToolCall);
+    const isImageRequest =
+      lastUserMessage.includes("image") &&
+      (lastUserMessage.includes("generate") ||
+        lastUserMessage.includes("create"));
 
-    console.log("Forced Tool Response:", forcedToolResponse);
+    if (isImageRequest) {
+      // ❌ AI did NOT call tools or returned an invalid URL for image generation
+      console.error(
+        "⚠️ AI failed to use image generation tool. Injecting tool call manually...",
+      );
 
-    if (
-      forcedToolResponse &&
-      forcedToolResponse.includes("storage.googleapis.com")
-    ) {
-      return { tool: "generate_image", response: forcedToolResponse };
+      // 🔄 Manually force tool execution if missing
+      const forcedToolCall = {
+        name: "generate_image",
+        args: {
+          input: JSON.stringify({
+            prompt: messages[messages.length - 1].content,
+            style: imageOptions.style,
+            aspectRatio: imageOptions.aspectRatio,
+          }),
+        },
+        type: "tool_call",
+      };
+
+      const forcedToolResponse =
+        await toolsByName["generate_image"](aptosAgent).invoke(forcedToolCall);
+
+      if (
+        forcedToolResponse &&
+        forcedToolResponse.includes("storage.googleapis.com")
+      ) {
+        return { tool: "generate_image", response: forcedToolResponse };
+      }
+
+      console.error("⚠️ Manual tool execution failed. Retrying...");
+    } else {
+      // For non-image requests, just return the AI message content
+      console.log("AI Message:", parsedContent);
+      return {
+        tool: null,
+        response: parsedContent,
+      };
     }
-
-    console.error("⚠️ Manual tool execution failed. Retrying...");
   }
 
-  console.error("❌ Max retries reached. Returning error response.");
   return {
     tool: null,
-    response: "Failed to generate image after multiple attempts.",
+    response: "Failed to process your request after multiple attempts.",
   };
 };
 
@@ -221,9 +244,13 @@ export async function POST(req: NextRequest) {
 
     const tools = createAptosTools(aptosAgent);
     const systemPrompt = generatePrompt(account.address);
-    const augmentedMessages: BaseMessage[] = [
+
+    const MAX_MESSAGE_COUNT = 5; // Keep the last 5 messages
+
+    // Keep system message + last 5 user messages
+    let augmentedMessages: BaseMessage[] = [
       new SystemMessage(systemPrompt),
-      ...messages,
+      ...messages.slice(-MAX_MESSAGE_COUNT),
     ];
 
     const { tool, response } = await handleAIResponse(
@@ -233,6 +260,9 @@ export async function POST(req: NextRequest) {
       imageOptions,
     );
 
+    // check if response is an object
+
+    console.log("Response:", response.messages?.content || response);
     return NextResponse.json({
       messages: {
         content: response.messages?.content || response,
