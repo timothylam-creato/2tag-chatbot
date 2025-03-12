@@ -108,6 +108,8 @@ const handleAIResponse = async (
       parsedContent = aiMessage.content;
     }
 
+    console.log("AI Message:", aiMessage);
+
     // ✅ AI successfully called a tool
     if (aiMessage?.tool_calls?.length && aiMessage?.tool_calls?.length > 0) {
       console.log("✅ Tool was called. Processing tool calls...");
@@ -139,7 +141,8 @@ const handleAIResponse = async (
 
           if (
             !toolResponse ||
-            toolResponse.includes("99999999-9999-4999-9999-999999999999")
+            (typeof toolResponse === 'string' && 
+             toolResponse.includes("99999999-9999-4999-9999-999999999999"))
           ) {
             console.error("⚠️ Invalid tool response. Retrying...");
             return null; // 🛑 Retry if tool response is invalid
