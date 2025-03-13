@@ -2,6 +2,9 @@ import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import type { AgentRuntime } from "../../agent";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { NextResponse } from "next/server";
+import TwitterApi from "twitter-api-v2";
+import { createTweet } from "@/lib/createTweet";
 /**
  * post a tweet and mint an nft on 2tag
  * @param account user_account
@@ -76,7 +79,7 @@ export async function two_tag_tweet_nft(
           method: "POST",
           body: JSON.stringify({
             prompt: result.join(" "),
-            aspect_ratio: "4:3",
+            aspect_ratio: "16:9",
             negative_prompt: "text, watermark, logo",
             user_id: "web3/" + account,
           }),
@@ -86,8 +89,6 @@ export async function two_tag_tweet_nft(
       const imageUrl = (await response.json()).image_url;
 
       const tweetContent = await generateTweet(llm, result);
-
-      const output = tweetContent + imageUrl;
 
       const transaction = await agent.aptos.transaction.build.simple({
         sender: agent.account.getAddress(),
@@ -107,6 +108,18 @@ export async function two_tag_tweet_nft(
 
       if (!signedTransaction.success) {
         throw new Error("2tag post tweet failed");
+      }
+
+      const tweetResponse = await createTweet(tweetContent, imageUrl);
+      console.log("tweetResponse", tweetResponse);
+
+      // Check if there was an error with the tweet
+      if (tweetResponse && tweetResponse.error) {
+        console.warn(
+          "Warning: Tweet posting failed but continuing with transaction:",
+          tweetResponse.error,
+        );
+        // We'll continue with the transaction even if the tweet failed
       }
 
       return {

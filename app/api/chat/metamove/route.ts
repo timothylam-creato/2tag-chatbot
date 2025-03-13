@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { createAptosTools, toolsByName } from "@/langchain/function/index";
 import { AgentRuntime } from "@/langchain/agent";
-import { SystemMessage, BaseMessage } from "@langchain/core/messages";
+import {
+  SystemMessage,
+  BaseMessage,
+  AIMessage,
+  HumanMessage,
+} from "@langchain/core/messages";
 import { LocalSigner } from "@/langchain/signers/index";
 import {
   Aptos,
@@ -14,6 +19,7 @@ import {
 } from "@aptos-labs/ts-sdk";
 
 import { HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
+import { Message } from "@langchain/langgraph-sdk";
 // Initialize LLM
 const llm = new ChatGoogleGenerativeAI({
   model: "gemini-2.0-flash",
@@ -57,6 +63,38 @@ const initializeAptos = () => {
   return { aptos, privateKey };
 };
 
+function filterConversationHistory(messages: BaseMessage[]): BaseMessage[] {
+  return messages.filter((msg: any) => {
+    // Always keep system and user messages.
+    if (msg.role === "system" || msg.role === "user") return true;
+
+    // For assistant messages, check if they are tool responses.
+    if (msg.role === "assistant") {
+      try {
+        const parsed = JSON.parse(msg.content);
+        console.log("Parsed:", parsed?.messages && parsed?.messages?.tool);
+
+        // If both 'messages' and 'tool' properties exist, we assume it's a tool response.
+        if (parsed?.messages && parsed?.messages?.tool) {
+          if (
+            parsed?.messages?.tool === "generate_image" ||
+            parsed?.messages?.tool === "get_hashtags" ||
+            parsed?.messages?.tool === "two_tag_tweet_nft"
+          ) {
+            console.log("Filtered out tool response:", msg);
+            return false;
+          }
+          return true;
+        }
+      } catch (error) {
+        console.log("Error parsing:", error);
+        // If parsing fails, it's likely a plain assistant message.
+        return true;
+      }
+    }
+    return true;
+  });
+}
 // **Generate System Prompt**
 const generatePrompt = (account: string) => `
   You are Miss Good Morning, a helpful agent that can:
@@ -90,128 +128,72 @@ const handleAIResponse = async (
   aptosAgent: AgentRuntime,
   tools: any,
   imageOptions: any,
-  maxRetries = 3,
 ) => {
   const llmWithTools = llm.bindTools(tools);
-
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    console.log(`Attempt ${attempt}/${maxRetries}: Calling AI model...`);
-
-    const aiMessage = await llmWithTools.invoke(messages);
-    let parsedContent;
-    try {
-      parsedContent =
-        typeof aiMessage.content === "string"
-          ? JSON.parse(aiMessage.content)
-          : aiMessage.content;
-    } catch (error) {
-      parsedContent = aiMessage.content;
-    }
-
-    console.log("AI Message:", aiMessage);
-
-    // ✅ AI successfully called a tool
-    if (aiMessage?.tool_calls?.length && aiMessage?.tool_calls?.length > 0) {
-      console.log("✅ Tool was called. Processing tool calls...");
-
-      const toolResponses = await Promise.all(
-        aiMessage.tool_calls.map(async (toolCall) => {
-          const selectedTool =
-            toolsByName[toolCall.name as keyof typeof toolsByName];
-
-          console.log("Tool Call:", toolCall);
-
-          if (toolCall.name === "generate_image") {
-            try {
-              console.log("🖼️ Processing image generation...");
-              const inputArgs = JSON.parse(toolCall.args.input);
-              toolCall.args.input = JSON.stringify({
-                ...inputArgs,
-                style: imageOptions.style,
-                aspectRatio: imageOptions.aspectRatio,
-              });
-            } catch (error) {
-              console.error("❌ Error parsing generate_image args:", error);
-            }
-          }
-
-          let toolResponse = await selectedTool(aptosAgent).invoke(toolCall);
-
-          console.log("Tool Response:", toolResponse);
-
-          if (
-            !toolResponse ||
-            (typeof toolResponse === 'string' && 
-             toolResponse.includes("99999999-9999-4999-9999-999999999999"))
-          ) {
-            console.error("⚠️ Invalid tool response. Retrying...");
-            return null; // 🛑 Retry if tool response is invalid
-          }
-
-          return { tool: toolCall.name, response: toolResponse };
-        }),
-      );
-
-      // ✅ Return first successful tool response
-      const validResponse = toolResponses.find((res) => res !== null);
-      if (validResponse) return validResponse;
-    }
-
-    // Check if the user message is about image generation
-    const lastUserMessage = messages[messages.length - 1].content
-      .toString()
-      .toLowerCase();
-
-    console.log("Last User Message:", lastUserMessage);
-
-    const isImageRequest =
-      lastUserMessage.includes("image") &&
-      (lastUserMessage.includes("generate") ||
-        lastUserMessage.includes("create"));
-
-    if (isImageRequest) {
-      // ❌ AI did NOT call tools or returned an invalid URL for image generation
-      console.error(
-        "⚠️ AI failed to use image generation tool. Injecting tool call manually...",
-      );
-
-      // 🔄 Manually force tool execution if missing
-      const forcedToolCall = {
-        name: "generate_image",
-        args: {
-          input: JSON.stringify({
-            prompt: messages[messages.length - 1].content,
-            style: imageOptions.style,
-            aspectRatio: imageOptions.aspectRatio,
-          }),
-        },
-        type: "tool_call",
-      };
-
-      const forcedToolResponse =
-        await toolsByName["generate_image"](aptosAgent).invoke(forcedToolCall);
-
-      if (
-        forcedToolResponse &&
-        forcedToolResponse.includes("storage.googleapis.com")
-      ) {
-        return { tool: "generate_image", response: forcedToolResponse };
-      }
-
-      console.error("⚠️ Manual tool execution failed. Retrying...");
-    } else {
-      // For non-image requests, just return the AI message content
-      console.log("AI Message:", parsedContent);
-      return {
-        tool: null,
-        response: parsedContent,
-      };
-    }
+  const aiMessage = await llmWithTools.invoke(messages);
+  let parsedContent;
+  try {
+    parsedContent =
+      typeof aiMessage.content === "string"
+        ? JSON.parse(aiMessage.content)
+        : aiMessage.content;
+  } catch (error) {
+    parsedContent = aiMessage.content;
   }
 
+  // ✅ AI successfully called a tool
+  if (aiMessage?.tool_calls?.length && aiMessage?.tool_calls?.length > 0) {
+    console.log("✅ Tool was called. Processing tool calls...");
+
+    const toolResponses = await Promise.all(
+      aiMessage.tool_calls.map(async (toolCall) => {
+        const selectedTool =
+          toolsByName[toolCall.name as keyof typeof toolsByName];
+
+        console.log("Tool Call:", toolCall);
+
+        if (toolCall.name === "generate_image") {
+          try {
+            console.log("🖼️ Processing image generation...");
+            const inputArgs = JSON.parse(toolCall.args.input);
+            toolCall.args.input = JSON.stringify({
+              ...inputArgs,
+              style: imageOptions.style,
+              aspectRatio: imageOptions.aspectRatio,
+            });
+          } catch (error) {
+            console.error("❌ Error parsing generate_image args:", error);
+          }
+        }
+
+        let toolResponse = await selectedTool(aptosAgent).invoke(toolCall);
+
+        console.log("Tool Response:", toolResponse);
+
+        if (
+          !toolResponse ||
+          (typeof toolResponse === "string" &&
+            toolResponse.includes("99999999-9999-4999-9999-999999999999"))
+        ) {
+          console.error("⚠️ Invalid tool response.");
+          return null;
+        }
+
+        return { tool: toolCall.name, response: toolResponse };
+      }),
+    );
+
+    // ✅ Return first successful tool response
+    const validResponse = toolResponses.find((res) => res !== null);
+    if (validResponse) return validResponse;
+  }
+
+  // Check if the user message is about image generation
+
+  // For non-image requests, just return the AI message content
   return {
-    tool: null,
-    response: "Failed to process your request after multiple attempts.",
+    tool: aiMessage.tool_calls?.[0]?.name || null,
+    response: parsedContent,
   };
 };
 
@@ -250,10 +232,12 @@ export async function POST(req: NextRequest) {
 
     const MAX_MESSAGE_COUNT = 5; // Keep the last 5 messages
 
+    const filteredMessages = filterConversationHistory(messages);
+    console.log("Filtered Messages:", filteredMessages);
     // Keep system message + last 5 user messages
     let augmentedMessages: BaseMessage[] = [
       new SystemMessage(systemPrompt),
-      ...messages.slice(-MAX_MESSAGE_COUNT),
+      ...filteredMessages,
     ];
 
     const { tool, response } = await handleAIResponse(
@@ -265,7 +249,10 @@ export async function POST(req: NextRequest) {
 
     // check if response is an object
 
-    console.log("Response:", response.messages?.content || response);
+    console.log("Messages:", {
+      content: response.messages?.content || response,
+      tool: tool,
+    });
     return NextResponse.json({
       messages: {
         content: response.messages?.content || response,

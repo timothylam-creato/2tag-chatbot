@@ -27,7 +27,6 @@ export async function generate_image(
       aspect_ratio,
     };
 
-    console.log("Request Body:", requestBody);
     // Convert the request body to JSON string
     const response = await fetch(mediaService, {
       method: "POST",

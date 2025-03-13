@@ -211,8 +211,10 @@ export const ContentParser: React.FC<ContentParserProps> = ({
             <Image
               src={content.messages.content.image}
               alt="Generated Image"
-              width={200}
-              height={200}
+              sizes="(max-width: 640px) 250px, (max-width: 768px) 350px, 450px"
+              width={450}
+              height={450}
+              className="object-contain rounded-lg"
             />
             <p>{content.messages.content.tweet}</p>
             <p>{content.messages.content.data}</p>
