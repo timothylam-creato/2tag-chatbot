@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import TwitterApi from "twitter-api-v2";
 
 export const createTweet = async (text: string, image_url: string) => {
@@ -6,7 +7,6 @@ export const createTweet = async (text: string, image_url: string) => {
     if (!text) {
       return { error: "Tweet text is required" };
     }
-
     // Initialize Twitter client with explicit API version
     const client = new TwitterApi({
       appKey: process.env.TWITTER_API_KEY as string,
@@ -58,12 +58,15 @@ export const createTweet = async (text: string, image_url: string) => {
     // Post the tweet
     let response: any;
     try {
-      const formattedText = text.replace(/\n/g, "");
-
+      let formattedText = text.replace(/\n/g, "");
+      // ensure text is under 280 characters
+      if (formattedText.length > 280) {
+        formattedText = formattedText.slice(0, 280);
+      }
       if (media) {
         console.log("Media uploaded successfully, ID:", media);
         console.log("Posting tweet with media:", {
-          text: "Testing",
+          text: formattedText,
           media_ids: [media],
         });
         response = await rwClient.v2.tweet(formattedText, {

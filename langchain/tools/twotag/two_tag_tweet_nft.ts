@@ -31,7 +31,7 @@ async function generateTweet(
 ): Promise<string> {
   try {
     const prompt = `
-    Please create an engaging tweet with around 100 words related to Web3 and crypto,
+    Please create an engaging tweet between 200 to 250 characters related to Web3 and crypto,
     specifically expressing a positive outlook on the future of Aptos and Move.
     **IMPORTANT**
     - Maximum 5 hashtags ${hashtags.join(" ")} are included.
@@ -56,7 +56,12 @@ export async function two_tag_tweet_nft(
   agent: AgentRuntime,
   keywords: string,
   account: string,
-): Promise<{ transaction: string; image: string; tweet_text: string }> {
+): Promise<{
+  transaction: string;
+  image: string;
+  tweet_text: string;
+  tweet_id: string;
+}> {
   try {
     if (account != null) {
       //const externalApiResponse = await fetch("YOUR_EXTERNAL_API_ENDPOINT");
@@ -78,9 +83,11 @@ export async function two_tag_tweet_nft(
         {
           method: "POST",
           body: JSON.stringify({
-            prompt: result.join(" "),
+            prompt:
+              result.join(" ") +
+              "  Don't generate any gambling or gambling related content",
             aspect_ratio: "16:9",
-            negative_prompt: "text, watermark, logo",
+            negative_prompt: "text, watermark, logo, gambling",
             user_id: "web3/" + account,
           }),
         },
@@ -110,28 +117,36 @@ export async function two_tag_tweet_nft(
         throw new Error("2tag post tweet failed");
       }
 
-      const tweetResponse = await createTweet(tweetContent, imageUrl);
-      console.log("tweetResponse", tweetResponse);
-
-      // Check if there was an error with the tweet
-      if (tweetResponse && tweetResponse.error) {
-        console.warn(
-          "Warning: Tweet posting failed but continuing with transaction:",
-          tweetResponse.error,
-        );
-        // We'll continue with the transaction even if the tweet failed
+      let tweetId = "";
+      try {
+        const tweetResponse = await createTweet(tweetContent, imageUrl);
+        // Check if there was an error with the tweet
+        if (tweetResponse && tweetResponse.error) {
+          console.warn(
+            "Warning: Tweet posting failed but continuing with transaction:",
+            tweetResponse.error,
+          );
+          // We'll continue with the transaction even if the tweet failed
+        } else if (tweetResponse && tweetResponse.data && tweetResponse.data.id) {
+          tweetId = tweetResponse.data.id;
+        }
+      } catch (tweetError) {
+        console.error("Error posting tweet:", tweetError);
+        // Continue with empty tweet_id
       }
 
       return {
         transaction: signedTransaction.hash,
         image: imageUrl,
         tweet_text: tweetContent,
+        tweet_id: tweetId,
       };
     }
     return {
       transaction: "",
       image: "",
       tweet_text: "",
+      tweet_id: "",
     };
   } catch (error: unknown) {
     throw new Error(`2tag post tweet failed: ${error}`);

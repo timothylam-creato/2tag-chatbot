@@ -25,7 +25,7 @@ export class TweetNFTTool extends Tool {
           - transaction: string (transaction hash)
           - image: string (generated image URL) 
           - tweet_text: string (the generated tweet)
-
+          - tweet_id: string (the tweet id)
         Example inputs:
         "bitcoin"
         "web3 development" 
@@ -40,6 +40,7 @@ export class TweetNFTTool extends Tool {
     transactionHash: string;
     image: string;
     tweet: string;
+    tweet_id: string;
   }> {
     try {
       const transactionResult = await this.agent.two_tag_tweet_nft(keywords);
@@ -47,6 +48,7 @@ export class TweetNFTTool extends Tool {
         transactionHash: transactionResult.transaction, // Include transaction hash for verification
         image: transactionResult.image,
         tweet: transactionResult.tweet_text,
+        tweet_id: transactionResult.tweet_id,
       };
     } catch (error: any) {
       console.error("Error creating Tweet NFT:", error);
@@ -54,6 +56,7 @@ export class TweetNFTTool extends Tool {
         transactionHash: "",
         image: "",
         tweet: "",
+        tweet_id: "",
       };
     }
   }

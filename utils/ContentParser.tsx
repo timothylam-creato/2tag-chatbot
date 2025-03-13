@@ -10,7 +10,8 @@ import { TransactionCode } from "@/enum/TransactionCode";
 import { TransactionState } from "@/components/hooks/useChain";
 import { Tweet } from "@/langchain/function/twotag/get_twotag_nft";
 import NFTDialog from "@/components/NFTDialog";
-
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 export const shareToTwitter = (tweet: string, url?: string) => {
   const tweetText = encodeURIComponent(tweet.replace(/&|@/g, ""));
   const tweetUrl = `https://x.com/intent/tweet?text=${tweetText}${
@@ -217,8 +218,22 @@ export const ContentParser: React.FC<ContentParserProps> = ({
               className="object-contain rounded-lg"
             />
             <p>{content.messages.content.tweet}</p>
-            <p>{content.messages.content.data}</p>
-            <div className="flex flex-row gap-4">
+            <p className="flex flex-row flex-wrap gap-4">
+              {content.messages.content.data}
+              {content.messages.content.tweet_id && (
+                <Button variant="outline">
+                  <Link
+                    href={`https://x.com/2tag_ai/status/${content.messages.content.tweet_id}`}
+                    target="_blank"
+                    className="flex flex-row gap-2 items-center"
+                  >
+                    Tweet Link <ArrowUpRight className="w-4 h-4" />
+                  </Link>
+                </Button>
+              )}
+            </p>
+
+            <div className="flex flex-row gap-4 mt-4">
               <Button
                 onClick={() =>
                   shareToTwitter(
